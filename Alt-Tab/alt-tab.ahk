@@ -1,4 +1,5 @@
 #Requires AutoHotkey v2.0
+#SingleInstance Force
 ; 设置应用程序图标
 TraySetIcon("alttab.ico")
 
