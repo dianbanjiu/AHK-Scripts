@@ -1,8 +1,9 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-; 设置应用程序图标
-TraySetIcon("alttab.ico")
-
+; 设置应用程序图标（仅在文件存在时）
+if (FileExist("alttab.ico")) {
+    TraySetIcon("alttab.ico")
+}
 
 ; 全局变量
 windowList := []
@@ -13,55 +14,16 @@ listBox := ""
 isGuiOpen := false
 selectedIndex := 1
 currentFilterProcess := ""  ; 当前筛选的进程名
+previousSelectedIndex := 1  ; 进入筛选前的选中位置
 
-; DPI和屏幕相关变量
-dpiScale := 1.0
-screenWidth := 0
-screenHeight := 0
+; 屏幕相关变量
+screenWidth := A_ScreenWidth
+screenHeight := A_ScreenHeight
 guiWidth := 500
 guiHeight := 370
 
-; 初始化DPI和屏幕信息
-InitializeDPIAndScreen()
-
 ; 接管Alt+Tab热键
 LAlt & Tab:: ShowWindowSwitcher()
-
-; 初始化DPI和屏幕信息
-InitializeDPIAndScreen() {
-    global dpiScale, screenWidth, screenHeight, guiWidth, guiHeight
-
-    ; 获取屏幕分辨率
-    screenWidth := A_ScreenWidth
-    screenHeight := A_ScreenHeight
-
-    ; 简化的DPI检测 - 基于屏幕分辨率估算合适的缩放
-    if (screenWidth >= 3840) {
-        ; 4K显示器，使用1.5倍缩放
-        dpiScale := 1.5
-    } else if (screenWidth >= 2560) {
-        ; 2K显示器，使用1.25倍缩放
-        dpiScale := 1.25
-    } else {
-        ; 1080p及以下，使用标准缩放
-        dpiScale := 1.0
-    }
-
-    ; 根据缩放调整GUI尺寸
-    guiWidth := Round(500 * dpiScale)
-    guiHeight := Round(370 * dpiScale)
-
-    ; 限制最小和最大尺寸
-    if (guiWidth < 400)
-        guiWidth := 400
-    if (guiWidth > screenWidth * 0.8)
-        guiWidth := Round(screenWidth * 0.8)
-
-    if (guiHeight < 300)
-        guiHeight := 300
-    if (guiHeight > screenHeight * 0.8)
-        guiHeight := Round(screenHeight * 0.8)
-}
 
 ; 主函数：显示窗口切换器
 ShowWindowSwitcher() {
@@ -120,10 +82,6 @@ GetWindowList() {
         if !(WinGetStyle(hwnd) & 0x10000000)
             continue
 
-        ; 跳过最小化窗口
-        if (WinGetMinMax(hwnd) == -1)
-            continue
-
         ; 获取窗口信息
         title := WinGetTitle(hwnd)
         process := WinGetProcessName(hwnd)
@@ -178,45 +136,40 @@ IsSystemWindow(title, process) {
 
 ; 创建GUI界面
 CreateGUI() {
-    global mainGui, searchEdit, listBox, filteredList, selectedIndex, dpiScale, guiWidth, guiHeight
+    global mainGui, searchEdit, listBox, filteredList, selectedIndex, guiWidth, guiHeight
 
-    ; 计算DPI缩放后的控件尺寸
-    margin := Round(10 * dpiScale)
-    searchLabelWidth := Round(50 * dpiScale)
-    searchLabelHeight := Round(24 * dpiScale)
-    searchEditX := Round(65 * dpiScale)
-    searchEditY := Round(10 * dpiScale)
+    ; 控件尺寸
+    margin := 10
+    searchLabelWidth := 50
+    searchLabelHeight := 24
+    searchEditX := 65
+    searchEditY := 10
     searchEditWidth := guiWidth - searchEditX - margin
-    searchEditHeight := Round(24 * dpiScale)
+    searchEditHeight := 24
 
-    listBoxY := Round(45 * dpiScale)
+    listBoxY := 45
     listBoxWidth := guiWidth - (margin * 2)
     listBoxHeight := guiHeight - listBoxY - margin
-
-    ; 计算字体大小和图标大小
-    fontSize12 := Round(12 * dpiScale)
-    fontSize13 := Round(13 * dpiScale)
-    iconSize := Round(16 * dpiScale)
 
     ; 创建主窗口
     mainGui := Gui("+AlwaysOnTop -Caption +ToolWindow", "窗口切换器")
     mainGui.BackColor := 0x2D2D30
 
     ; 添加搜索框
-    searchLabel := mainGui.AddText("x" . margin . " y" . Round(12 * dpiScale) . " w" . searchLabelWidth . " h" .
-    searchLabelHeight . " cWhite +Center", "搜索:")
-    searchLabel.SetFont("s" . fontSize13)
+    searchLabel := mainGui.AddText("x" . margin . " y12 w" . searchLabelWidth . " h" . searchLabelHeight .
+        " cWhite +Center", "搜索:")
+    searchLabel.SetFont("s13")
     searchEdit := mainGui.AddEdit("x" . searchEditX . " y" . searchEditY . " w" . searchEditWidth . " h" .
         searchEditHeight . " Background0x3C3C3C cWhite -Border -VScroll")
-    searchEdit.SetFont("s" . fontSize12)
+    searchEdit.SetFont("s12")
 
     ; 设置搜索框内边距实现垂直居中
-    DllCall("SendMessage", "Ptr", searchEdit.Hwnd, "UInt", 0xD3, "Ptr", Round(2 * dpiScale), "Ptr", Round(2 * dpiScale))
+    DllCall("SendMessage", "Ptr", searchEdit.Hwnd, "UInt", 0xD3, "Ptr", 2, "Ptr", 2)
 
     ; 添加列表框
     listBox := mainGui.AddListView("x" . margin . " y" . listBoxY . " w" . listBoxWidth . " h" . listBoxHeight .
         " -Multi -Hdr Background0x383838 cWhite", ["窗口标题", "进程名"])
-    listBox.SetFont("s" . fontSize12)
+    listBox.SetFont("s12")
 
     ; 填充列表
     UpdateListView()
@@ -226,11 +179,9 @@ CreateGUI() {
     listBox.OnEvent("DoubleClick", SwitchToSelectedWindow)
     mainGui.OnEvent("Close", CloseGUI)
 
-    ; 设置列宽（根据DPI缩放）
-    col1Width := Round(350 * dpiScale)
-    col2Width := Round(120 * dpiScale)
-    listBox.ModifyCol(1, col1Width)
-    listBox.ModifyCol(2, col2Width)
+    ; 设置列宽
+    listBox.ModifyCol(1, 350)
+    listBox.ModifyCol(2, 120)
 
     ; 选中第二项（跳过当前窗口）
     if (filteredList.Length > 1) {
@@ -417,10 +368,15 @@ CheckWindowFocus() {
 
 ; 按相同进程筛选
 FilterBySameProcess(*) {
-    global filteredList, selectedIndex, windowList, currentFilterProcess, searchEdit
+    global filteredList, selectedIndex, windowList, currentFilterProcess, searchEdit, previousSelectedIndex
 
     if (filteredList.Length == 0 || selectedIndex < 1 || selectedIndex > filteredList.Length)
         return
+
+    ; 记住进入筛选前的位置（只在第一次进入筛选时记住）
+    if (currentFilterProcess == "") {
+        previousSelectedIndex := selectedIndex
+    }
 
     ; 获取当前选中窗口的进程名
     selectedWindow := filteredList[selectedIndex]
@@ -447,7 +403,7 @@ FilterBySameProcess(*) {
 
 ; 显示所有窗口
 ShowAllWindows(*) {
-    global filteredList, windowList, selectedIndex, currentFilterProcess, searchEdit
+    global filteredList, windowList, selectedIndex, currentFilterProcess, searchEdit, previousSelectedIndex
 
     ; 恢复显示所有窗口
     filteredList := windowList.Clone()
@@ -456,8 +412,14 @@ ShowAllWindows(*) {
     ; 清空搜索框
     searchEdit.Text := ""
 
-    ; 重置选中索引
-    selectedIndex := filteredList.Length > 1 ? 2 : 1
+    ; 恢复之前的选中位置
+    selectedIndex := previousSelectedIndex
+
+    ; 确保索引在有效范围内
+    if (selectedIndex > filteredList.Length)
+        selectedIndex := filteredList.Length
+    if (selectedIndex < 1)
+        selectedIndex := 1
 
     ; 更新显示
     UpdateListView()
@@ -465,7 +427,7 @@ ShowAllWindows(*) {
 
 ; 关闭选中的窗口
 CloseSelectedWindow(*) {
-    global filteredList, selectedIndex, windowList, currentFilterProcess
+    global filteredList, selectedIndex, windowList, currentFilterProcess, searchEdit, previousSelectedIndex
 
     if (filteredList.Length == 0 || selectedIndex < 1 || selectedIndex > filteredList.Length)
         return
@@ -493,18 +455,46 @@ CloseSelectedWindow(*) {
                 filteredList.Push(window)
             }
         }
-    }
 
-    ; 调整选中索引
-    if (selectedIndex > filteredList.Length)
-        selectedIndex := filteredList.Length
-    if (selectedIndex < 1 && filteredList.Length > 0)
-        selectedIndex := 1
+        ; 如果筛选后的列表为空，回到汇总列表
+        if (filteredList.Length == 0) {
+            ; 恢复显示所有窗口
+            filteredList := windowList.Clone()
+            currentFilterProcess := ""
+
+            ; 清空搜索框
+            searchEdit.Text := ""
+
+            ; 恢复之前的选中位置
+            selectedIndex := previousSelectedIndex
+
+            ; 确保索引在有效范围内
+            if (selectedIndex > filteredList.Length)
+                selectedIndex := filteredList.Length
+            if (selectedIndex < 1 && filteredList.Length > 0)
+                selectedIndex := 1
+        } else {
+            ; 调整选中索引（在筛选列表中）
+            if (selectedIndex > filteredList.Length)
+                selectedIndex := filteredList.Length
+            if (selectedIndex < 1 && filteredList.Length > 0)
+                selectedIndex := 1
+        }
+    } else {
+        ; 没有进程筛选，直接使用完整列表
+        filteredList := windowList.Clone()
+
+        ; 调整选中索引
+        if (selectedIndex > filteredList.Length)
+            selectedIndex := filteredList.Length
+        if (selectedIndex < 1 && filteredList.Length > 0)
+            selectedIndex := 1
+    }
 
     ; 更新显示
     UpdateListView()
 
-    ; 如果没有窗口了，关闭GUI
+    ; 只有当汇总窗口也全部关闭时才自动关闭GUI
     if (filteredList.Length == 0) {
         CloseGUI()
     }
@@ -529,4 +519,5 @@ CloseGUI(*) {
     isGuiOpen := false
     selectedIndex := 1
     currentFilterProcess := ""
+    previousSelectedIndex := 1
 }
