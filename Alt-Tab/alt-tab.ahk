@@ -15,6 +15,7 @@ isGuiOpen := false
 selectedIndex := 1
 currentFilterProcess := ""  ; 当前筛选的进程名
 previousSelectedIndex := 1  ; 进入筛选前的选中位置
+initialDirection := "down"  ; 初始打开方向
 
 ; 屏幕相关变量
 screenWidth := A_ScreenWidth
@@ -23,22 +24,68 @@ guiWidth := 500
 guiHeight := 370
 
 ; 接管Alt+Tab热键
-LAlt & Tab:: ShowWindowSwitcher()
+!Tab:: ShowWindowSwitcher()
+
+; Alt+Shift+Tab热键
++!Tab:: ShowWindowSwitcherUp()
 
 ; 主函数：显示窗口切换器
 ShowWindowSwitcher() {
-    global isGuiOpen, mainGui, searchEdit, listBox, selectedIndex, windowList, filteredList
+    global isGuiOpen, mainGui, searchEdit, listBox, selectedIndex, windowList, filteredList, initialDirection
 
     if (isGuiOpen) {
         NavigateNext()
         return
     }
 
+    ; 设置初始方向
+    initialDirection := "down"
+
     ; 获取窗口列表
     GetWindowList()
 
-    ; 创建GUI界面
-    CreateGUI()
+    ; 创建GUI界面，向下导航（选中第二项）
+    CreateGUI("down")
+
+    ; 计算居中位置
+    centerX := (screenWidth - guiWidth) // 2
+    centerY := (screenHeight - guiHeight) // 2
+
+    ; 显示GUI并居中
+    mainGui.Show("w" . guiWidth . " h" . guiHeight . " x" . centerX . " y" . centerY)
+
+    ; 设置焦点到搜索框
+    searchEdit.Focus()
+
+    ; 切换到英文输入法
+    Send("!{Shift}")
+
+    ; 启用热键
+    EnableHotkeys()
+
+    ; 开始监控窗口焦点（移除Alt键释放监控）
+    SetTimer(CheckWindowFocus, 100)
+
+    isGuiOpen := true
+}
+
+; 主函数：向上显示窗口切换器
+ShowWindowSwitcherUp() {
+    global isGuiOpen, mainGui, searchEdit, listBox, selectedIndex, windowList, filteredList, initialDirection
+
+    if (isGuiOpen) {
+        NavigateUp()
+        return
+    }
+
+    ; 设置初始方向
+    initialDirection := "up"
+
+    ; 获取窗口列表
+    GetWindowList()
+
+    ; 创建GUI界面，向上导航（选中最后一项）
+    CreateGUI("up")
 
     ; 计算居中位置
     centerX := (screenWidth - guiWidth) // 2
@@ -86,8 +133,8 @@ GetWindowList() {
         title := WinGetTitle(hwnd)
         process := WinGetProcessName(hwnd)
 
-        ; 过滤系统窗口和空标题
-        if (title == "" || IsSystemWindow(title, process))
+        ; 过滤系统窗口、空标题和自身进程
+        if (title == "" || IsSystemWindow(title, process) || IsSelfProcess(process))
             continue
 
         windowInfo := {
@@ -134,8 +181,17 @@ IsSystemWindow(title, process) {
     return false
 }
 
+; 判断是否为自身进程
+IsSelfProcess(process) {
+    ; 获取当前脚本的进程名
+    currentProcess := ProcessGetName(DllCall("GetCurrentProcessId"))
+
+    ; 检查是否匹配
+    return (process == currentProcess)
+}
+
 ; 创建GUI界面
-CreateGUI() {
+CreateGUI(direction := "down") {
     global mainGui, searchEdit, listBox, filteredList, selectedIndex, guiWidth, guiHeight
 
     ; 控件尺寸
@@ -183,13 +239,22 @@ CreateGUI() {
     listBox.ModifyCol(1, 350)
     listBox.ModifyCol(2, 120)
 
-    ; 选中第二项（跳过当前窗口）
-    if (filteredList.Length > 1) {
-        listBox.Modify(2, "Select Focus")
-        selectedIndex := 2
-    } else if (filteredList.Length > 0) {
-        listBox.Modify(1, "Select Focus")
-        selectedIndex := 1
+    ; 根据方向选中不同位置
+    if (direction == "up") {
+        ; Alt+Shift+Tab - 选中最后一项
+        if (filteredList.Length > 0) {
+            selectedIndex := filteredList.Length
+            listBox.Modify(selectedIndex, "Select Focus")
+        }
+    } else {
+        ; Alt+Tab - 选中第二项（跳过当前窗口）
+        if (filteredList.Length > 1) {
+            listBox.Modify(2, "Select Focus")
+            selectedIndex := 2
+        } else if (filteredList.Length > 0) {
+            listBox.Modify(1, "Select Focus")
+            selectedIndex := 1
+        }
     }
 }
 
@@ -309,13 +374,22 @@ NavigateDown(*) {
 
 ; 连续按Tab时的下一个窗口
 NavigateNext() {
-    global filteredList, selectedIndex, listBox
+    global filteredList, selectedIndex, listBox, initialDirection
     if (filteredList.Length <= 1)
         return
 
-    selectedIndex++
-    if (selectedIndex > filteredList.Length)
-        selectedIndex := 1
+    ; 根据初始方向决定导航方向
+    if (initialDirection == "up") {
+        ; 如果是Alt+Shift+Tab打开的，继续向上导航
+        selectedIndex--
+        if (selectedIndex < 1)
+            selectedIndex := filteredList.Length
+    } else {
+        ; 如果是Alt+Tab打开的，向下导航
+        selectedIndex++
+        if (selectedIndex > filteredList.Length)
+            selectedIndex := 1
+    }
 
     listBox.Modify(selectedIndex, "Select Focus")
 }
@@ -520,4 +594,5 @@ CloseGUI(*) {
     selectedIndex := 1
     currentFilterProcess := ""
     previousSelectedIndex := 1
+    initialDirection := "down"
 }
